@@ -1,0 +1,449 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Atari-Style Arcade Game</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            background-color: #000;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            font-family: 'Courier New', monospace;
+            overflow: hidden;
+        }
+
+        .game-container {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .header {
+            color: #00ff00;
+            font-size: 24px;
+            text-transform: uppercase;
+            letter-spacing: 4px;
+            text-shadow: 0 0 10px #00ff00;
+        }
+
+        #gameCanvas {
+            border: 4px solid #00ff00;
+            box-shadow: 0 0 20px #00ff00, inset 0 0 20px rgba(0, 255, 0, 0.1);
+            background-color: #0a0a0a;
+        }
+
+        .score-display {
+            color: #ffff00;
+            font-size: 18px;
+            display: flex;
+            gap: 40px;
+        }
+
+        .controls-info {
+            color: #888;
+            font-size: 12px;
+            margin-top: 10px;
+        }
+
+        .start-screen, .game-over-screen {
+            position: absolute;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            color: #fff;
+            text-align: center;
+        }
+
+        .start-btn {
+            margin-top: 20px;
+            padding: 15px 40px;
+            font-size: 18px;
+            font-family: 'Courier New', monospace;
+            background: transparent;
+            border: 2px solid #00ff00;
+            color: #00ff00;
+            cursor: pointer;
+            text-transform: uppercase;
+            letter-spacing: 2px;
+            transition: all 0.3s;
+        }
+
+        .start-btn:hover {
+            background: #00ff00;
+            color: #000;
+            box-shadow: 0 0 20px #00ff00;
+        }
+    </style>
+</head>
+<body>
+    <div class="game-container">
+        <h1 class="header">Space Defender</h1>
+        <div class="score-display">
+            <span>SCORE: <span id="score">0</span></span>
+            <span>HIGH: <span id="highScore">0</span></span>
+            <span>LIVES: <span id="lives">3</span></span>
+        </div>
+        <canvas id="gameCanvas" width="640" height="480"></canvas>
+        <div class="controls-info">ARROWS/WASD: Move | SPACE: Shoot | P: Pause</div>
+    </div>
+
+    <script>
+        // ============================================
+        // ATARI-STYLE SPACE DEFENDER GAME
+        // ============================================
+
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+
+        // Game Constants
+        const PLAYER_WIDTH = 40;
+        const PLAYER_HEIGHT = 30;
+        const PLAYER_SPEED = 6;
+        const BULLET_SPEED = 8;
+        const ENEMY_SPEED = 2;
+        const ENEMY_SPAWN_RATE = 60; // frames between spawns
+
+        // Game State
+        let gameState = 'start'; // 'start', 'playing', 'paused', 'gameover'
+        let score = 0;
+        let highScore = localStorage.getItem('atariHighScore') || 0;
+        let lives = 3;
+        let frameCount = 0;
+
+        // Game Objects
+        let player = {
+            x: canvas.width / 2 - PLAYER_WIDTH / 2,
+            y: canvas.height - PLAYER_HEIGHT - 20,
+            width: PLAYER_WIDTH,
+            height: PLAYER_HEIGHT,
+            dx: 0,
+            dy: 0
+        };
+
+        let bullets = [];
+        let enemies = [];
+        let particles = [];
+
+        // Input Handling
+        const keys = {};
+
+        document.addEventListener('keydown', (e) => {
+            keys[e.key] = true;
+            
+            if (e.key === ' ' || e.key === 'Spacebar') {
+                e.preventDefault();
+                if (gameState === 'start' || gameState === 'gameover') {
+                    startGame();
+                } else if (gameState === 'playing') {
+                    shoot();
+                }
+            }
+            
+            if (e.key === 'p' || e.key === 'P') {
+                if (gameState === 'playing') {
+                    gameState = 'paused';
+                } else if (gameState === 'paused') {
+                    gameState = 'playing';
+                }
+            }
+        });
+
+        document.addEventListener('keyup', (e) => {
+            keys[e.key] = false;
+        });
+
+        // Game Functions
+        function startGame() {
+            gameState = 'playing';
+            score = 0;
+            lives = 3;
+            bullets = [];
+            enemies = [];
+            particles = [];
+            player.x = canvas.width / 2 - PLAYER_WIDTH / 2;
+            player.y = canvas.height - PLAYER_HEIGHT - 20;
+            updateDisplay();
+        }
+
+        function shoot() {
+            bullets.push({
+                x: player.x + player.width / 2 - 2,
+                y: player.y,
+                width: 4,
+                height: 15
+            });
+        }
+
+        function spawnEnemy() {
+            const width = 30 + Math.random() * 20;
+            enemies.push({
+                x: Math.random() * (canvas.width - width),
+                y: -40,
+                width: width,
+                height: 25,
+                speed: ENEMY_SPEED + Math.random() * 2
+            });
+        }
+
+        function createExplosion(x, y, color) {
+            for (let i = 0; i < 15; i++) {
+                particles.push({
+                    x: x,
+                    y: y,
+                    dx: (Math.random() - 0.5) * 8,
+                    dy: (Math.random() - 0.5) * 8,
+                    life: 30,
+                    color: color
+                });
+            }
+        }
+
+        function checkCollision(a, b) {
+            return a.x < b.x + b.width &&
+                   a.x + a.width > b.x &&
+                   a.y < b.y + b.height &&
+                   a.y + a.height > b.y;
+        }
+
+        function updateDisplay() {
+            document.getElementById('score').textContent = score;
+            document.getElementById('highScore').textContent = highScore;
+            document.getElementById('lives').textContent = lives;
+        }
+
+        // Update Game State
+        function update() {
+            if (gameState !== 'playing') return;
+
+            frameCount++;
+
+            // Player Movement
+            player.dx = 0;
+            player.dy = 0;
+
+            if (keys['ArrowLeft'] || keys['a'] || keys['A']) player.dx = -PLAYER_SPEED;
+            if (keys['ArrowRight'] || keys['d'] || keys['D']) player.dx = PLAYER_SPEED;
+            if (keys['ArrowUp'] || keys['w'] || keys['W']) player.dy = -PLAYER_SPEED;
+            if (keys['ArrowDown'] || keys['s'] || keys['S']) player.dy = PLAYER_SPEED;
+
+            player.x += player.dx;
+            player.y += player.dy;
+
+            // Keep player in bounds
+            player.x = Math.max(0, Math.min(canvas.width - player.width, player.x));
+            player.y = Math.max(canvas.height / 2, Math.min(canvas.height - player.height, player.y));
+
+            // Update Bullets
+            bullets = bullets.filter(bullet => {
+                bullet.y -= BULLET_SPEED;
+                return bullet.y > -bullet.height;
+            });
+
+            // Spawn Enemies
+            if (frameCount % ENEMY_SPAWN_RATE === 0) {
+                spawnEnemy();
+            }
+
+            // Update Enemies
+            enemies = enemies.filter(enemy => {
+                enemy.y += enemy.speed;
+                
+                // Check collision with player
+                if (checkCollision(enemy, player)) {
+                    createExplosion(player.x + player.width/2, player.y + player.height/2, '#ff0000');
+                    lives--;
+                    updateDisplay();
+                    if (lives <= 0) {
+                        gameOver();
+                    }
+                    return false;
+                }
+                
+                return enemy.y < canvas.height + enemy.height;
+            });
+
+            // Check bullet-enemy collisions
+            bullets = bullets.filter(bullet => {
+                let hit = false;
+                enemies = enemies.filter(enemy => {
+                    if (checkCollision(bullet, enemy)) {
+                        createExplosion(enemy.x + enemy.width/2, enemy.y + enemy.height/2, '#00ff00');
+                        score += 100;
+                        updateDisplay();
+                        hit = true;
+                        return false;
+                    }
+                    return true;
+                });
+                return !hit;
+            });
+
+            // Update Particles
+            particles = particles.filter(particle => {
+                particle.x += particle.dx;
+                particle.y += particle.dy;
+                particle.life--;
+                particle.dx *= 0.95;
+                particle.dy *= 0.95;
+                return particle.life > 0;
+            });
+        }
+
+        function gameOver() {
+            gameState = 'gameover';
+            if (score > highScore) {
+                highScore = score;
+                localStorage.setItem('atariHighScore', highScore);
+                updateDisplay();
+            }
+        }
+
+        // Render Functions
+        function drawPlayer() {
+            ctx.fillStyle = '#00ff00';
+            // Ship body
+            ctx.beginPath();
+            ctx.moveTo(player.x + player.width / 2, player.y);
+            ctx.lineTo(player.x + player.width, player.y + player.height);
+            ctx.lineTo(player.x, player.y + player.height);
+            ctx.closePath();
+            ctx.fill();
+            
+            // Engine glow
+            ctx.fillStyle = '#ffff00';
+            ctx.fillRect(player.x + player.width/2 - 5, player.y + player.height - 5, 10, 8 + Math.random() * 5);
+        }
+
+        function drawBullets() {
+            ctx.fillStyle = '#ffff00';
+            bullets.forEach(bullet => {
+                ctx.fillRect(bullet.x, bullet.y, bullet.width, bullet.height);
+                // Glow effect
+                ctx.fillStyle = 'rgba(255, 255, 0, 0.3)';
+                ctx.fillRect(bullet.x - 2, bullet.y, bullet.width + 4, bullet.height);
+                ctx.fillStyle = '#ffff00';
+            });
+        }
+
+        function drawEnemies() {
+            enemies.forEach(enemy => {
+                ctx.fillStyle = '#ff0066';
+                // Enemy ship shape
+                ctx.beginPath();
+                ctx.moveTo(enemy.x + enemy.width / 2, enemy.y + enemy.height);
+                ctx.lineTo(enemy.x + enemy.width, enemy.y);
+                ctx.lineTo(enemy.x, enemy.y);
+                ctx.closePath();
+                ctx.fill();
+            });
+        }
+
+        function drawParticles() {
+            particles.forEach(particle => {
+                ctx.fillStyle = particle.color;
+                ctx.globalAlpha = particle.life / 30;
+                ctx.fillRect(particle.x - 2, particle.y - 2, 4, 4);
+            });
+            ctx.globalAlpha = 1;
+        }
+
+        function drawStartScreen() {
+            ctx.fillStyle = '#00ff00';
+            ctx.font = '36px Courier New';
+            ctx.textAlign = 'center';
+            ctx.fillText('SPACE DEFENDER', canvas.width / 2, canvas.height / 2 - 50);
+            
+            ctx.font = '18px Courier New';
+            ctx.fillStyle = '#ffffff';
+            ctx.fillText('Press SPACE to Start', canvas.width / 2, canvas.height / 2 + 20);
+            
+            ctx.font = '14px Courier New';
+            ctx.fillStyle = '#888888';
+            ctx.fillText('ARROWS/WASD: Move | SPACE: Shoot', canvas.width / 2, canvas.height / 2 + 60);
+        }
+
+        function drawGameOver() {
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.7)';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            
+            ctx.fillStyle = '#ff0000';
+            ctx.font = '48px Courier New';
+            ctx.textAlign = 'center';
+            ctx.fillText('GAME OVER', canvas.width / 2, canvas.height / 2 - 40);
+            
+            ctx.fillStyle = '#ffffff';
+            ctx.font = '24px Courier New';
+            ctx.fillText('Score: ' + score, canvas.width / 2, canvas.height / 2 + 20);
+            
+            ctx.font = '18px Courier New';
+            ctx.fillStyle = '#00ff00';
+            ctx.fillText('Press SPACE to Play Again', canvas.width / 2, canvas.height / 2 + 70);
+        }
+
+        function drawPaused() {
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.5)';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            
+            ctx.fillStyle = '#ffff00';
+            ctx.font = '36px Courier New';
+            ctx.textAlign = 'center';
+            ctx.fillText('PAUSED', canvas.width / 2, canvas.height / 2);
+            
+            ctx.font = '18px Courier New';
+            ctx.fillText('Press P to Resume', canvas.width / 2, canvas.height / 2 + 40);
+        }
+
+        // Main Render Function
+        function render() {
+            // Clear canvas
+            ctx.fillStyle = '#0a0a0a';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            // Draw starfield background
+            ctx.fillStyle = '#333';
+            for (let i = 0; i < 50; i++) {
+                const x = (i * 73 + frameCount * 0.5) % canvas.width;
+                const y = (i * 51 + frameCount * (0.2 + (i % 3) * 0.1)) % canvas.height;
+                ctx.fillRect(x, y, 2, 2);
+            }
+
+            if (gameState === 'start') {
+                drawStartScreen();
+            } else {
+                drawParticles();
+                drawBullets();
+                drawEnemies();
+                drawPlayer();
+                
+                if (gameState === 'paused') {
+                    drawPaused();
+                } else if (gameState === 'gameover') {
+                    drawGameOver();
+                }
+            }
+        }
+
+        // Game Loop
+        function gameLoop() {
+            update();
+            render();
+            requestAnimationFrame(gameLoop);
+        }
+
+        // Initialize
+        document.getElementById('highScore').textContent = highScore;
+        gameLoop();
+    </script>
+</body>
+</html>
